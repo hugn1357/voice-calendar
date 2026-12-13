@@ -1,0 +1,62 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['source.zip', '.github/workflows/build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack source
+        run: unzip -o source.zip
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+          cache: true
+
+      - name: Generate Android project
+        run: |
+          flutter create --platforms=android --org com.hugn1357 --project-name voice_calendar .
+          rm -f test/widget_test.dart
+          python3 tool/patch_android.py
+
+      - run: flutter pub get
+
+      - name: Parser tests
+        run: flutter test
+
+      - name: Build APK
+        run: |
+          mkdir -p ~/.android
+          cp tool/debug.keystore ~/.android/debug.keystore
+          flutter build apk --release --build-name=1.0.${{ github.run_number }} --build-number=${{ github.run_number }}
+          cp build/app/outputs/flutter-apk/app-release.apk voice-calendar-1.0.${{ github.run_number }}.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voice-calendar-apk
+          path: voice-calendar-*.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: 語音行事曆 1.0.${{ github.run_number }}
+          body: 用手機下載下方的 .apk 檔即可安裝或更新。
+          files: voice-calendar-*.apk
+          make_latest: true
